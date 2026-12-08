@@ -961,10 +961,10 @@ static int gfx_draw(lua_State *L)
    // int ky = OPTNUMBER(L, start + 9, 0);
 
 #ifndef HAVE_TRANSFORM
-   // if transformations are not enabled, we set them to default values here
-   // in order to prevent them from having any unexpected effects whatsoever.
-   sx = 1;
-   sy = 1;
+   // Magnitude and rotation need HAVE_TRANSFORM. Keep the sign so that
+   // sx/sy of -1 still mirror the image.
+   sx = (sx < 0) ? -1 : 1;
+   sy = (sy < 0) ? -1 : 1;
    r = 0;
 #endif
 
@@ -981,22 +981,31 @@ static int gfx_draw(lua_State *L)
       (int)data->height
    };
 
-   canvas = get_canvas_ref(L, cur_canv);
-   pntr_push(canvas);
-   pntr_rotate(canvas, r);
-   pntr_scale(canvas, sx, sy);
-   pntr_rotate(canvas, r);
-
    if (quad != NULL)
    {
-      srect.x = quad->x;
-      srect.y = quad->y;
-      srect.width = quad->w;
-      srect.height = quad->h;
+      // The quad is expressed in a reference size sw x sh, not in image pixels.
+      float rx = (float)data->width / quad->sw;
+      float ry = (float)data->height / quad->sh;
+
+      srect.x = quad->x * rx + 0.5f;
+      srect.y = quad->y * ry + 0.5f;
+      srect.width = quad->w * rx + 0.5f;
+      srect.height = quad->h * ry + 0.5f;
 
       drect.width = quad->w;
       drect.height = quad->h;
+
+      sx /= rx;
+      sy /= ry;
    }
+
+   canvas = get_canvas_ref(L, cur_canv);
+   pntr_push(canvas);
+   pntr_translate(canvas, drect.x, drect.y);
+   pntr_rotate(canvas, r);
+   pntr_scale(canvas, sx, sy);
+   drect.x = drect.y = 0;
+
    pntr_draw(canvas, data, &srect, &drect);
 
    pntr_pop(canvas);

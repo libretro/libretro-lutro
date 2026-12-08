@@ -27,6 +27,7 @@ typedef struct lutro_settings_t {
    int live_call_load;
    char gamedir[PATH_MAX_LENGTH];
    char identity[PATH_MAX_LENGTH];
+   char savedir[PATH_MAX_LENGTH];
    double delta;
    double deltaCounter;
    int frameCounter;
@@ -50,6 +51,7 @@ void lutro_cheat_reset(void);
 void lutro_cheat_set(unsigned index, bool enabled, const char *code);
 
 void lutro_shutdown_game(void);
+void lutro_unload_game(void);
 
 typedef struct _AssetPathInfo
 {

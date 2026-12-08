@@ -42,8 +42,8 @@ typedef struct
 typedef struct
 {
    /* translation */
-   int tx;
-   int ty;
+   float tx;
+   float ty;
    /* rotation */
    float r;
    /* scale */
@@ -90,7 +90,7 @@ bool pntr_pop(painter_t *p);
 void pntr_origin(painter_t *p, bool reset_stack);
 void pntr_scale(painter_t *p, float x, float y);
 void pntr_rotate(painter_t *p, float rad);
-void pntr_translate(painter_t *p, int x, int y);
+void pntr_translate(painter_t *p, float x, float y);
 
 font_t *font_load_filename(const char *filename, const char *characters, unsigned flags);
 font_t *font_load_bitmap(const bitmap_t *bmp, const char *characters, unsigned flags);

@@ -20,6 +20,7 @@
 #ifdef HAVE_COMPOSITION
 /* from http://www.codeguru.com/cpp/cpp/algorithms/general/article.php/c15989/Tip-An-Optimized-Formula-for-Alpha-Blending-Pixels.htm */
 #define COMPOSE_FAST(S, D, A) (((S * A) + (D * (256U - A))) >> 8U)
+#define COMPOSE_ALPHA(SA, DA) ((SA) + ((DA) * (255U - (SA)) + 127U) / 255U)
 #define DISASSEMBLE_RGB(COLOR, R, G, B) \
    R = ((COLOR & RED_MASK) >> RED_SHIFT);\
    G = ((COLOR & GREEN_MASK) >> GREEN_SHIFT);\
@@ -141,8 +142,9 @@ void pntr_fill_rect(painter_t *p, const rect_t *rect)
    size_t row_size = p->target->pitch >> 2;
    uint32_t color = p->foreground;
    rect_t drect = {
-      rect->x + p->trans->tx, rect->y + p->trans->ty,
-      rect->width, rect->height
+      floorf(p->trans->tx + rect->x * p->trans->sx),
+      floorf(p->trans->ty + rect->y * p->trans->sy),
+      rect->width * p->trans->sx, rect->height * p->trans->sy
    };
 
    drect = rect_intersect(&p->clip, &drect);
@@ -170,7 +172,7 @@ void pntr_fill_rect(painter_t *p, const rect_t *rect)
          da = d >> 24;
          DISASSEMBLE_RGB(s, sr, sg, sb);
          DISASSEMBLE_RGB(d, dr, dg, db);
-         row[x] = ((sa + da * (255 - sa)) << 24) | (COMPOSE_FAST(sr, dr, sa) << 16) | (COMPOSE_FAST(sg, dg, sa) << 8) | (COMPOSE_FAST(sb, db, sa));
+         row[x] = (COMPOSE_ALPHA(sa, da) << 24) | (COMPOSE_FAST(sr, dr, sa) << 16) | (COMPOSE_FAST(sg, dg, sa) << 8) | (COMPOSE_FAST(sb, db, sa));
       }
 
       row += row_size;
@@ -351,14 +353,14 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
 
    rect_t srect = *src_rect, drect = *dst_rect;
 
-   drect.x += p->trans->tx;
-   drect.y += p->trans->ty;
+   drect.x = floorf(p->trans->tx + drect.x * p->trans->sx);
+   drect.y = floorf(p->trans->ty + drect.y * p->trans->sy);
 
-#ifdef HAVE_TRANSFORM
    // stored as 0 or 0xffffffff for masking properties.
    const uint32_t is_x_reversed = (p->trans->sx < 0) ? 0xffffffff : 0;
    const uint32_t is_y_reversed = (p->trans->sy < 0) ? 0xffffffff : 0;
 
+#ifdef HAVE_TRANSFORM
    float abs_sx = is_x_reversed ? -p->trans->sx : p->trans->sx;
    float abs_sy = is_y_reversed ? -p->trans->sy : p->trans->sy;
 
@@ -376,6 +378,12 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
    const uint32_t inv_scale_y = (1 << k_binexp) / abs_sy;
 
    #define SCALE_DST_TO_SRC(axis, a) (((a) * inv_scale_##axis + k_binexp_center) >> k_binexp)
+#else
+   drect.width  = srect.width;
+   drect.height = srect.height;
+
+   #define SCALE_DST_TO_SRC(axis, a) (a)
+#endif
 
    // negative scaling reverses the top-left and bottom-right corners like so:
    if (is_x_reversed)
@@ -386,14 +394,6 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
    {
       drect.y -= drect.height;
    }
-#else
-   drect.width  = srect.width;
-   drect.height = srect.height;
-
-   #define SCALE_DST_TO_SRC(axis, a) (a)
-   #define is_x_reversed 0
-   #define is_y_reversed 0
-#endif
 
    // crop source rect to destination
    if (drect.x < 0)
@@ -422,11 +422,27 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
 
    rect_t drect_clipped = rect_intersect(&drect, &p->clip);
 
-   // (note: this can never be negative, so srect.x, srect.y remain positive)
-   srect.x      += SCALE_DST_TO_SRC(x, drect_clipped.x      - drect.x);
-   srect.width  -= SCALE_DST_TO_SRC(x, drect.width - drect_clipped.width);
-   srect.y      += SCALE_DST_TO_SRC(y, drect_clipped.y      - drect.y);
-   srect.height -= SCALE_DST_TO_SRC(y, drect.height - drect_clipped.height);
+   // Pixels removed from the destination come out of the matching source edge.
+   // A negative scale mirrors the quad, so a right or bottom cut removes the
+   // low source coordinates and srect has to advance from that side.
+   {
+      int src_dx = SCALE_DST_TO_SRC(x, drect_clipped.x - drect.x);
+      int src_dw = SCALE_DST_TO_SRC(x, drect.width - drect_clipped.width);
+      int src_dy = SCALE_DST_TO_SRC(y, drect_clipped.y - drect.y);
+      int src_dh = SCALE_DST_TO_SRC(y, drect.height - drect_clipped.height);
+
+      if (is_x_reversed)
+         srect.x += src_dw - src_dx;
+      else
+         srect.x += src_dx;
+      srect.width -= src_dw;
+
+      if (is_y_reversed)
+         srect.y += src_dh - src_dy;
+      else
+         srect.y += src_dy;
+      srect.height -= src_dh;
+   }
 
    drect = drect_clipped;
 
@@ -471,10 +487,7 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
    int rows_left = drect.height;
    int cols = drect.width;
    int x = 0;
-
-#ifdef HAVE_TRANSFORM
    uint32_t y = 0;
-#endif
 #ifdef HAVE_COMPOSITION
    uint32_t sa, sr, sg, sb, da, dr, dg, db, s, d;
 #else
@@ -484,14 +497,24 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
    {
       for (x = 0; x < cols; ++x)
       {
-#ifdef HAVE_TRANSFORM
+#if defined(HAVE_TRANSFORM)
          uint32_t xo = (x & ~is_x_reversed) | ((cols - x - 1) & is_x_reversed);
          uint32_t yo = (y & ~is_y_reversed) | ((drect.height - y - 1) & is_y_reversed);
-         uint32_t xi = SCALE_DST_TO_SRC(x, xo);
-         uint32_t yi = SCALE_DST_TO_SRC(y, yo);
+         // sample at pixel centers so the last row/column stays inside the source
+         uint32_t xi = ((2 * xo + 1) * inv_scale_x) >> (k_binexp + 1);
+         uint32_t yi = ((2 * yo + 1) * inv_scale_y) >> (k_binexp + 1);
          s = src[xi + yi * src_skip];
 #else
-         s = src[x];
+         if (is_x_reversed || is_y_reversed)
+         {
+            uint32_t xo = is_x_reversed ? (uint32_t)(cols - x - 1) : (uint32_t)x;
+            uint32_t yo = is_y_reversed ? (uint32_t)(drect.height - y - 1) : y;
+            s = src[xo + yo * src_skip];
+         }
+         else
+         {
+            s = src[x];
+         }
 #endif
 #ifdef HAVE_COMPOSITION
          d = dst[x];
@@ -499,7 +522,7 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
          da = d >> 24;
          DISASSEMBLE_RGB(s, sr, sg, sb);
          DISASSEMBLE_RGB(d, dr, dg, db);
-         dst[x] = ((sa + da * (255 - sa)) << 24) | (COMPOSE_FAST(sr, dr, sa) << 16) | (COMPOSE_FAST(sg, dg, sa) << 8) | (COMPOSE_FAST(sb, db, sa));
+         dst[x] = (COMPOSE_ALPHA(sa, da) << 24) | (COMPOSE_FAST(sr, dr, sa) << 16) | (COMPOSE_FAST(sg, dg, sa) << 8) | (COMPOSE_FAST(sb, db, sa));
 #else
          if (s & 0xff000000)
          dst[x] = s;
@@ -507,10 +530,13 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
       }
 
       dst += dst_skip;
-#ifdef HAVE_TRANSFORM
+#if defined(HAVE_TRANSFORM)
       y += 1;
 #else
-      src += src_skip;
+      if (is_x_reversed || is_y_reversed)
+         y += 1;
+      else
+         src += src_skip;
 #endif
    }
 }
@@ -675,15 +701,19 @@ void pntr_origin(painter_t *p, bool reset_stack)
       p->trans = &p->stack[p->stack_pos];
    }
 
-   pntr_scale(p, 1, 1);
-   pntr_rotate(p, 0);
-   pntr_translate(p, 0, 0);
+   p->trans->tx = p->trans->ty = 0;
+   p->trans->sx = p->trans->sy = 1;
+   p->trans->r = 0;
 }
 
 void pntr_scale(painter_t *p, float x, float y)
 {
-   p->trans->sx = x;
-   p->trans->sy = y;
+#ifndef HAVE_TRANSFORM
+   x = (x < 0) ? -1 : 1;
+   y = (y < 0) ? -1 : 1;
+#endif
+   p->trans->sx *= x;
+   p->trans->sy *= y;
 }
 
 void pntr_rotate(painter_t *p, float rad)
@@ -691,10 +721,10 @@ void pntr_rotate(painter_t *p, float rad)
    p->trans->r = rad;
 }
 
-void pntr_translate(painter_t *p, int x, int y)
+void pntr_translate(painter_t *p, float x, float y)
 {
-   p->trans->tx += x;
-   p->trans->ty += y;
+   p->trans->tx += x * p->trans->sx;
+   p->trans->ty += y * p->trans->sy;
 }
 
 font_t *font_load_filename(const char *filename, const char *characters, unsigned flags)

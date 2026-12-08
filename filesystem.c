@@ -400,8 +400,7 @@ int fs_getDirectoryItems(lua_State *L)
    // Get the full resolved path to the desired directory.
    const char *path = luaL_checkstring(L, 1);
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    // Make sure it's a directory.
    if (!path_is_directory(fullpath)) {

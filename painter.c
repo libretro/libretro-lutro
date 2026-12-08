@@ -142,8 +142,9 @@ void pntr_fill_rect(painter_t *p, const rect_t *rect)
    size_t row_size = p->target->pitch >> 2;
    uint32_t color = p->foreground;
    rect_t drect = {
-      rect->x + p->trans->tx, rect->y + p->trans->ty,
-      rect->width, rect->height
+      floorf(p->trans->tx + rect->x * p->trans->sx),
+      floorf(p->trans->ty + rect->y * p->trans->sy),
+      rect->width * p->trans->sx, rect->height * p->trans->sy
    };
 
    drect = rect_intersect(&p->clip, &drect);
@@ -352,8 +353,8 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
 
    rect_t srect = *src_rect, drect = *dst_rect;
 
-   drect.x += p->trans->tx;
-   drect.y += p->trans->ty;
+   drect.x = floorf(p->trans->tx + drect.x * p->trans->sx);
+   drect.y = floorf(p->trans->ty + drect.y * p->trans->sy);
 
    // stored as 0 or 0xffffffff for masking properties.
    const uint32_t is_x_reversed = (p->trans->sx < 0) ? 0xffffffff : 0;
@@ -483,8 +484,9 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
 #if defined(HAVE_TRANSFORM)
          uint32_t xo = (x & ~is_x_reversed) | ((cols - x - 1) & is_x_reversed);
          uint32_t yo = (y & ~is_y_reversed) | ((drect.height - y - 1) & is_y_reversed);
-         uint32_t xi = SCALE_DST_TO_SRC(x, xo);
-         uint32_t yi = SCALE_DST_TO_SRC(y, yo);
+         // sample at pixel centers so the last row/column stays inside the source
+         uint32_t xi = ((2 * xo + 1) * inv_scale_x) >> (k_binexp + 1);
+         uint32_t yi = ((2 * yo + 1) * inv_scale_y) >> (k_binexp + 1);
          s = src[xi + yi * src_skip];
 #else
          if (is_x_reversed || is_y_reversed)
@@ -683,15 +685,19 @@ void pntr_origin(painter_t *p, bool reset_stack)
       p->trans = &p->stack[p->stack_pos];
    }
 
-   pntr_scale(p, 1, 1);
-   pntr_rotate(p, 0);
-   pntr_translate(p, 0, 0);
+   p->trans->tx = p->trans->ty = 0;
+   p->trans->sx = p->trans->sy = 1;
+   p->trans->r = 0;
 }
 
 void pntr_scale(painter_t *p, float x, float y)
 {
-   p->trans->sx = x;
-   p->trans->sy = y;
+#ifndef HAVE_TRANSFORM
+   x = (x < 0) ? -1 : 1;
+   y = (y < 0) ? -1 : 1;
+#endif
+   p->trans->sx *= x;
+   p->trans->sy *= y;
 }
 
 void pntr_rotate(painter_t *p, float rad)
@@ -699,10 +705,10 @@ void pntr_rotate(painter_t *p, float rad)
    p->trans->r = rad;
 }
 
-void pntr_translate(painter_t *p, int x, int y)
+void pntr_translate(painter_t *p, float x, float y)
 {
-   p->trans->tx += x;
-   p->trans->ty += y;
+   p->trans->tx += x * p->trans->sx;
+   p->trans->ty += y * p->trans->sy;
 }
 
 font_t *font_load_filename(const char *filename, const char *characters, unsigned flags)

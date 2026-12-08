@@ -981,22 +981,30 @@ static int gfx_draw(lua_State *L)
       (int)data->height
    };
 
+   if (quad != NULL)
+   {
+      // The quad is expressed in a reference size sw x sh, not in image pixels.
+      float rx = (float)data->width / quad->sw;
+      float ry = (float)data->height / quad->sh;
+
+      srect.x = quad->x * rx + 0.5f;
+      srect.y = quad->y * ry + 0.5f;
+      srect.width = quad->w * rx + 0.5f;
+      srect.height = quad->h * ry + 0.5f;
+
+      drect.width = quad->w;
+      drect.height = quad->h;
+
+      sx /= rx;
+      sy /= ry;
+   }
+
    canvas = get_canvas_ref(L, cur_canv);
    pntr_push(canvas);
    pntr_rotate(canvas, r);
    pntr_scale(canvas, sx, sy);
    pntr_rotate(canvas, r);
 
-   if (quad != NULL)
-   {
-      srect.x = quad->x;
-      srect.y = quad->y;
-      srect.width = quad->w;
-      srect.height = quad->h;
-
-      drect.width = quad->w;
-      drect.height = quad->h;
-   }
    pntr_draw(canvas, data, &srect, &drect);
 
    pntr_pop(canvas);

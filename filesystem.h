@@ -10,6 +10,7 @@
 void lutro_filesystem_init(void);
 void lutro_filesystem_deinit(void);
 int lutro_filesystem_preload(lua_State *L);
+void lutro_filesystem_set_identity(const char *name);
 
 int fs_read(lua_State *L);
 int fs_write(lua_State *L);

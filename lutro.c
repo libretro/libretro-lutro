@@ -570,7 +570,7 @@ int lutro_load(const char *path)
          char subdir[PATH_MAX_LENGTH];
          fill_pathname_base(gamename, mainfile, sizeof(gamename));
          path_remove_extension(gamename);
-         fill_pathname_join(subdir, savedir, "lutro", sizeof(subdir));
+         fill_pathname_join(subdir, savedir, "lutro/tmp", sizeof(subdir));
          fill_pathname_join(gamedir, subdir, gamename, sizeof(gamedir));
          fill_pathname_slash(gamedir, sizeof(gamedir));
       }
@@ -590,6 +590,12 @@ int lutro_load(const char *path)
       fill_pathname_join(conffile, gamedir, "conf.luac", sizeof(conffile));
 
    fill_pathname_slash(gamedir, sizeof(gamedir));
+   strlcpy(settings.gamedir, gamedir, PATH_MAX_LENGTH);
+
+   char identity[PATH_MAX_LENGTH];
+   strlcpy(identity, gamedir, sizeof(identity));
+   identity[strlen(identity) - 1] = '\0';
+   lutro_filesystem_set_identity(path_basename(identity));
 
    char package_path[PATH_MAX_LENGTH];
    snprintf(package_path, PATH_MAX_LENGTH, ";%s?.lua;%s?.luac;%s?/init.lua", gamedir, gamedir, gamedir);
@@ -610,8 +616,6 @@ int lutro_load(const char *path)
    int oldtop = lua_gettop(L);
    luax_reqglobal(L, "lutro");
    int tbl_top_lutro = lua_gettop(L);
-
-   strlcpy(settings.gamedir, gamedir, PATH_MAX_LENGTH);
 
    lua_getfield(L, tbl_top_lutro, "conf");
 

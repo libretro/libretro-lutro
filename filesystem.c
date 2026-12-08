@@ -132,6 +132,36 @@ void lutro_filesystem_deinit(void)
    #endif
 }
 
+void lutro_filesystem_set_identity(const char *name)
+{
+   const char *dir = NULL;
+
+   strlcpy(settings.identity, name, sizeof(settings.identity));
+
+   if ((*settings.environ_cb)(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) && dir && *dir)
+   {
+      char base[PATH_MAX_LENGTH];
+      fill_pathname_join(base, dir, "lutro", sizeof(base));
+      fill_pathname_join(settings.savedir, base, name, sizeof(settings.savedir));
+      fill_pathname_slash(settings.savedir, sizeof(settings.savedir));
+   }
+   else
+      strlcpy(settings.savedir, settings.gamedir, sizeof(settings.savedir));
+}
+
+// Files in the save directory take precedence over the game directory, like in LOVE.
+static void fs_path(char *out, size_t size, const char *path)
+{
+   strlcpy(out, settings.savedir, size);
+   strlcat(out, path, size);
+
+   if (!path_is_valid(out))
+   {
+      strlcpy(out, settings.gamedir, size);
+      strlcat(out, path, size);
+   }
+}
+
 /**
  * contents, size = lutro.filesystem.read(name, size)
  *
@@ -142,8 +172,7 @@ int fs_read(lua_State *L)
    const char *path = luaL_checkstring(L, 1);
 
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    FILE *fp = fopen(fullpath, "r");
    if (!fp)
@@ -173,9 +202,10 @@ int fs_write(lua_State *L)
    const char *data = luaL_checkstring(L, 2);
 
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
+   strlcpy(fullpath, settings.savedir, sizeof(fullpath));
    strlcat(fullpath, path, sizeof(fullpath));
 
+   path_mkdir(settings.savedir);
    FILE *fp = fopen(fullpath, "w");
    if (!fp)
       return -1;
@@ -227,8 +257,7 @@ int fs_load(lua_State *L)
    const char *path = luaL_checkstring(L, 1);
 
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    FILE *fp = fopen(fullpath, "r");
    if (!fp)
@@ -264,8 +293,7 @@ int fs_exists(lua_State *L)
    const char *path = luaL_checkstring(L, 1);
 
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    bool exists = filestream_exists(fullpath);
 
@@ -277,7 +305,7 @@ int fs_setIdentity(lua_State *L)
 {
    const char *name = luaL_checkstring(L, 1);
 
-   strlcpy(settings.identity, name, sizeof(settings.identity));
+   lutro_filesystem_set_identity(name);
 
    return 0;
 }
@@ -325,8 +353,7 @@ int fs_isDirectory(lua_State *L)
    const char *path = luaL_checkstring(L, 1);
 
    char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    bool res = path_is_directory(fullpath);
 
@@ -340,8 +367,7 @@ int fs_isFile(lua_State *L)
    bool res         = false;
    const char *path = luaL_checkstring(L, 1);
 
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   fs_path(fullpath, sizeof(fullpath), path);
 
    res = filestream_exists(fullpath) && !path_is_directory(fullpath);
 
@@ -354,7 +380,7 @@ int fs_createDirectory(lua_State *L)
    bool res;
    char fullpath[PATH_MAX_LENGTH];
    const char *path = luaL_checkstring(L, 1);
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
+   strlcpy(fullpath, settings.savedir, sizeof(fullpath));
    strlcat(fullpath, path, sizeof(fullpath));
 
    res = path_mkdir(fullpath);

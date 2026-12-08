@@ -1001,9 +1001,10 @@ static int gfx_draw(lua_State *L)
 
    canvas = get_canvas_ref(L, cur_canv);
    pntr_push(canvas);
+   pntr_translate(canvas, drect.x, drect.y);
    pntr_rotate(canvas, r);
    pntr_scale(canvas, sx, sy);
-   pntr_rotate(canvas, r);
+   drect.x = drect.y = 0;
 
    pntr_draw(canvas, data, &srect, &drect);
 

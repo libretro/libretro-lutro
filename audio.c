@@ -636,9 +636,7 @@ int source_gc(lua_State *L)
 
    if (self->wavData)
    {
-      if (self->wavData->fp)
-         fclose(self->wavData->fp);
-
+      decWav_destroy(self->wavData);
       lutro_free(self->wavData);
    }
 

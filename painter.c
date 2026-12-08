@@ -421,11 +421,27 @@ void pntr_draw(painter_t *p, const bitmap_t *bmp, const rect_t *src_rect, const 
 
    rect_t drect_clipped = rect_intersect(&drect, &p->clip);
 
-   // (note: this can never be negative, so srect.x, srect.y remain positive)
-   srect.x      += SCALE_DST_TO_SRC(x, drect_clipped.x      - drect.x);
-   srect.width  -= SCALE_DST_TO_SRC(x, drect.width - drect_clipped.width);
-   srect.y      += SCALE_DST_TO_SRC(y, drect_clipped.y      - drect.y);
-   srect.height -= SCALE_DST_TO_SRC(y, drect.height - drect_clipped.height);
+   // Pixels removed from the destination come out of the matching source edge.
+   // A negative scale mirrors the quad, so a right or bottom cut removes the
+   // low source coordinates and srect has to advance from that side.
+   {
+      int src_dx = SCALE_DST_TO_SRC(x, drect_clipped.x - drect.x);
+      int src_dw = SCALE_DST_TO_SRC(x, drect.width - drect_clipped.width);
+      int src_dy = SCALE_DST_TO_SRC(y, drect_clipped.y - drect.y);
+      int src_dh = SCALE_DST_TO_SRC(y, drect.height - drect_clipped.height);
+
+      if (is_x_reversed)
+         srect.x += src_dw - src_dx;
+      else
+         srect.x += src_dx;
+      srect.width -= src_dw;
+
+      if (is_y_reversed)
+         srect.y += src_dh - src_dy;
+      else
+         srect.y += src_dy;
+      srect.height -= src_dh;
+   }
 
    drect = drect_clipped;
 

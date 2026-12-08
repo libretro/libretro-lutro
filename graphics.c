@@ -469,11 +469,7 @@ static int gfx_newImageFont(lua_State *L)
       const char* path = luaL_checkstring(L, 1);
       const char* characters = luaL_checkstring(L, 2);
 
-      char fullpath[PATH_MAX_LENGTH];
-      strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-      strlcat(fullpath, path, sizeof(fullpath));
-
-      font = font_load_filename(fullpath, characters, 0);
+      font = font_load_filename(path, characters, 0);
    }
    else
    {

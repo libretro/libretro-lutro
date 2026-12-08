@@ -23,9 +23,7 @@ LUTRO_CONFIG ?= $(config)
 
 WANT_JIT         ?= 0
 WANT_ZLIB        ?= 1
-WANT_UNZIP       ?= 1
 WANT_LUASOCKET   ?= 0
-WANT_PHYSFS      ?= 0
 WANT_COMPOSITION ?= 1
 WANT_TRANSFORM   ?= 1
 TRACE_ALLOCATION ?= 0
@@ -98,7 +96,6 @@ else ifeq ($(platform), osx)
     SHARED := -dynamiclib
     LUA_SYSCFLAGS := -DLUA_USE_MACOSX
     CFLAGS += -DHAVE_STRL -DDONT_WANT_ARM_OPTIMIZATIONS
-    WANT_PHYSFS=0
     MMD :=
     ifeq ($(UNIVERSAL),1)
         ifeq ($(ARCHFLAGS),)
@@ -157,7 +154,6 @@ endif
     CFLAGS       += $(MINVERSION)
     CXXFLAGS     += $(MINVERSION)
     LUA_MYCFLAGS := $(MINVERSION)
-    WANT_PHYSFS=0
     LUADEFINES = -DIOS
 
 else ifeq ($(platform), tvos-arm64)
@@ -176,7 +172,6 @@ else ifeq ($(platform), tvos-arm64)
     CFLAGS       += $(MINVERSION)
     CXXFLAGS     += $(MINVERSION)
     LUA_MYCFLAGS := $(MINVERSION)
-    WANT_PHYSFS=0
     LUADEFINES = -DIOS
 
 else ifeq ($(platform), qnx)
@@ -186,10 +181,7 @@ else ifeq ($(platform), qnx)
     MMD :=
     CC = qcc -Vgcc_ntoarmv7le
     CXX = QCC -Vgcc_ntoarmv7le
-    # Blackberry is fully capable to do thumb2 but gcc 4.6.3 crashes on
-    # physfs/7z compilation. Also cdrom part of physfs fails to compile
-    # but we don't need it anyway
-    CFLAGS += -marm -mthumb-interwork -DPHYSFS_NO_CDROM_SUPPORT=1
+    CFLAGS += -marm -mthumb-interwork
 
 else ifeq ($(platform), emscripten)
     TARGET := $(TARGET_NAME)_libretro_$(platform).bc
@@ -206,7 +198,6 @@ else ifeq ($(platform),ps2)
     DEFINES := -G0 -DPS2 -DABGR -DHAVE_NO_LANGEXTRA -O3
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING = 1
-    WANT_PHYSFS=0
 
 # PSP
 else ifeq ($(platform), psp1)
@@ -223,7 +214,6 @@ else ifeq ($(platform), psp1)
     LDFLAGS += $(DEVKITPSP)psp/lib/libc.a $(DEVKITPSP)psp/sdk/lib/libpspkernel.a
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING = 1
-    WANT_PHYSFS=0
     MMD :=
 
 # Vita
@@ -236,7 +226,6 @@ else ifeq ($(platform), vita)
     DEFINES := -DVITA  -DHAVE_ASPRINTF
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING = 1
-    WANT_PHYSFS=0
     MMD :=
 
 else ifeq ($(platform), ngc)
@@ -246,7 +235,6 @@ else ifeq ($(platform), ngc)
     CXX = $(DEVKITPPC)/bin/powerpc-eabi-g++$(EXE_EXT)
     AR = $(DEVKITPPC)/bin/powerpc-eabi-ar$(EXE_EXT)
     DEFINES += -DGEKKO -DHW_DOL -mrvl -mcpu=750 -meabi -mhard-float
-    WANT_PHYSFS=0
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING = 1
     MMD :=
@@ -258,7 +246,6 @@ else ifeq ($(platform), wii)
     CXX = $(DEVKITPPC)/bin/powerpc-eabi-g++$(EXE_EXT)
     AR = $(DEVKITPPC)/bin/powerpc-eabi-ar$(EXE_EXT)
     DEFINES += -DGEKKO -DHW_RVL -mrvl -mcpu=750 -meabi -mhard-float
-    WANT_PHYSFS=0
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING = 1
     MMD :=
@@ -273,7 +260,6 @@ else ifeq ($(platform), wiiu)
 	DEFINES += -ffunction-sections -fdata-sections -D__wiiu__ -D__wut__
 	LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
 	STATIC_LINKING = 1
-	WANT_PHYSFS=0
 	MMD :=
 
 # CTR(3DS)
@@ -285,7 +271,6 @@ else ifeq ($(platform), ctr)
     DEFINES += -DARM11 -D_3DS -march=armv6k -mtune=mpcore -mfloat-abi=hard
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING :=1
-    WANT_PHYSFS=0
     MMD :=
     DEFINES += -DDONT_WANT_ARM_OPTIMIZATIONS
 
@@ -298,7 +283,6 @@ else ifeq ($(platform), libnx)
     DEFINES += -march=armv8-a -mtune=cortex-a57 -mtp=soft -mcpu=cortex-a57+crc+fp+simd -ffast-math
     LUA_MYCFLAGS := $(DEFINES) $(CFLAGS)
     STATIC_LINKING=1
-    WANT_PHYSFS=0
     MMD :=
 
 # PS3

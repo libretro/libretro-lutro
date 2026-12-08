@@ -65,13 +65,9 @@ void *image_data_create(lua_State *L, bitmap_t* self)
 
 void *image_data_create_from_path(lua_State *L, const char *path)
 {
-   char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.gamedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
-
    bitmap_t* self = (bitmap_t*)lua_newuserdata(L, sizeof(bitmap_t));
 
-   lutro_stb_image_load(fullpath, &self->data, &self->width, &self->height);
+   lutro_stb_image_load(path, &self->data, &self->width, &self->height);
 
    self->pitch = self->width << 2;
 

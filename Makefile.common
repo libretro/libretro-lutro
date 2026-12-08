@@ -121,11 +121,6 @@ else
 endif
 endif
 
-ifeq ($(WANT_UNZIP),1)
-SOURCES_C += $(CORE_DIR)/deps/zlib/ioapi.c \
-    $(CORE_DIR)/deps/zlib/unzip.c
-endif
-
 ifeq ($(WANT_ZLIB),1)
 SOURCES_C += $(CORE_DIR)/deps/zlib/adler32.c \
     $(CORE_DIR)/deps/zlib/compress.c \
@@ -161,40 +156,12 @@ ifeq ($(WANT_TRANSFORM),1)
 endif
 
 # PhysFS
-ifeq ($(WANT_PHYSFS), 1)
-    DEFINES += -DWANT_PHYSFS=1
-    DEPS_DIR_PHYSFS := $(CORE_DIR)/deps/physfs
-    CFLAGS += -I$(DEPS_DIR_PHYSFS)
-    SOURCES_C_PHYSFS = $(DEPS_DIR_PHYSFS)/physfs.c \
-        $(DEPS_DIR_PHYSFS)/physfs_byteorder.c \
-        $(DEPS_DIR_PHYSFS)/physfs_unicode.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_7z.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_dir.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_grp.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_hog.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_iso9660.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_mvl.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_qpak.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_slb.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_unpacked.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_vdf.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_wad.c \
-        $(DEPS_DIR_PHYSFS)/physfs_archiver_zip.c \
-        $(DEPS_DIR_PHYSFS)/physfs_platform_os2.c \
-        $(DEPS_DIR_PHYSFS)/physfs_platform_posix.c \
-        $(DEPS_DIR_PHYSFS)/physfs_platform_qnx.c \
-        $(DEPS_DIR_PHYSFS)/physfs_platform_unix.c \
-        $(DEPS_DIR_PHYSFS)/physfs_platform_windows.c
-    SOURCES_C += $(SOURCES_C_PHYSFS)
-    ifeq ($(WANT_ZLIB),1)
-        DEFINES += -DPHYSFS_SUPPORTS_ZIP=1
-    endif
-
-    ifeq ($(platform),unix)
-        DEFINES += -DPHYSFS_PLATFORM_UNIX=1
-        DEFINES += -DPHYSFS_PLATFORM_LINUX=1
-    endif
-endif
+SOURCES_C += $(CORE_DIR)/physfs_libretro.c \
+    $(CORE_DIR)/deps/physfs/physfs.c \
+    $(CORE_DIR)/deps/physfs/physfs_byteorder.c \
+    $(CORE_DIR)/deps/physfs/physfs_unicode.c \
+    $(CORE_DIR)/deps/physfs/physfs_archiver_dir.c \
+    $(CORE_DIR)/deps/physfs/physfs_archiver_zip.c
 
 # Ogg Vorbis
 # These sources are added to their own list so that they can be handled differently when generating

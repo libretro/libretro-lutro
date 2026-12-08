@@ -113,7 +113,7 @@ void retro_get_system_info(struct retro_system_info *info)
 #endif
    info->library_version  = VERSION_STRING GIT_VERSION;
    info->need_fullpath    = true;
-   info->valid_extensions = "lutro|lua";
+   info->valid_extensions = "lutro|love|zip|lua";
 }
 
 void retro_get_system_av_info(struct retro_system_av_info *info)
@@ -248,7 +248,6 @@ void retro_unload_game(void)
    // Workaround a crash on Windows & Android because the callbacks are invoked after the DLL/SO was unloaded
    struct retro_audio_callback no_audio_callback_definition = { NULL, NULL };
    environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK, &no_audio_callback_definition);
-   lutro_unload_game();
 }
 
 void lutro_shutdown_game(void)

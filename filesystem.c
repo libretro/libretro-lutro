@@ -4,23 +4,16 @@
 
 #include <compat/strl.h>
 #include <file/file_path.h>
-#include <streams/file_stream.h>
-#include <vfs/vfs_implementation.h>
-#include <string/stdstring.h>
-
-// for getcwd...
-#if defined(_WIN32)
-#  include <direct.h>
-#else
-#  include <unistd.h>
-#endif
-
-#if WANT_PHYSFS
-#include "physfs.h"
-#endif
+#include <retro_miscellaneous.h>
+#include <physfs/physfs.h>
 
 #include <stdlib.h>
 #include <string.h>
+
+#define FS_ERROR PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode())
+
+static char require_path[PATH_MAX_LENGTH] = "?.lua;?.luac;?/init.lua";
+static int fs_loader(lua_State *L);
 
 int _raw_get_user_writable_dir(lua_State *L)
 {
@@ -57,6 +50,19 @@ int lutro_filesystem_preload(lua_State *L)
    };
 
    lutro_newlib(L, fs_funcs, "filesystem");
+
+   // Find game modules through PhysFS, right after the preload searcher.
+   lua_getglobal(L, "package");
+   lua_getfield(L, -1, "loaders");
+   int i;
+   for (i = lua_objlen(L, -1); i >= 2; i--)
+   {
+      lua_rawgeti(L, -1, i);
+      lua_rawseti(L, -2, i + 1);
+   }
+   lua_pushcfunction(L, fs_loader);
+   lua_rawseti(L, -2, 2);
+   lua_pop(L, 2);
 
    // lutro.filesystem._appendTrailingSlash - appends a trailing slash to match behavior of LOVE.
    // Because slash or backslash is platform dependent, this implementation takes the laziest
@@ -120,21 +126,21 @@ int lutro_filesystem_preload(lua_State *L)
 
 void lutro_filesystem_init(void)
 {
-   #if WANT_PHYSFS
    PHYSFS_init(NULL);
-   #endif
 }
 
 void lutro_filesystem_deinit(void)
 {
-   #if WANT_PHYSFS
    PHYSFS_deinit();
-   #endif
 }
 
+// Writes go to <savedir>/lutro/<identity>/, which is mounted before the game like in LOVE.
 void lutro_filesystem_set_identity(const char *name)
 {
    const char *dir = NULL;
+
+   if (strcmp(settings.savedir, settings.gamedir))
+      PHYSFS_unmount(settings.savedir);
 
    strlcpy(settings.identity, name, sizeof(settings.identity));
 
@@ -143,23 +149,80 @@ void lutro_filesystem_set_identity(const char *name)
       char base[PATH_MAX_LENGTH];
       fill_pathname_join(base, dir, "lutro", sizeof(base));
       fill_pathname_join(settings.savedir, base, name, sizeof(settings.savedir));
-      fill_pathname_slash(settings.savedir, sizeof(settings.savedir));
+      path_mkdir(settings.savedir);
    }
    else
       strlcpy(settings.savedir, settings.gamedir, sizeof(settings.savedir));
+
+   PHYSFS_setWriteDir(settings.savedir);
+   PHYSFS_mount(settings.savedir, "/", 0);
 }
 
-// Files in the save directory take precedence over the game directory, like in LOVE.
-static void fs_path(char *out, size_t size, const char *path)
+void *lutro_fs_read(const char *path, size_t *size)
 {
-   strlcpy(out, settings.savedir, size);
-   strlcat(out, path, size);
+   PHYSFS_File *fp = PHYSFS_openRead(path);
+   if (!fp)
+      return NULL;
 
-   if (!path_is_valid(out))
+   PHYSFS_sint64 len = PHYSFS_fileLength(fp);
+   char *buf = lutro_malloc(len + 1);
+   PHYSFS_sint64 n = PHYSFS_readBytes(fp, buf, len);
+   PHYSFS_close(fp);
+
+   if (n != len)
    {
-      strlcpy(out, settings.gamedir, size);
-      strlcat(out, path, size);
+      lutro_free(buf);
+      return NULL;
    }
+
+   buf[len] = 0;
+   if (size)
+      *size = len;
+   return buf;
+}
+
+int lutro_fs_loadfile(lua_State *L, const char *path)
+{
+   size_t size;
+   char *buf = lutro_fs_read(path, &size);
+   if (!buf)
+   {
+      lua_pushfstring(L, "cannot open %s: %s", path, FS_ERROR);
+      return LUA_ERRFILE;
+   }
+
+   lua_pushfstring(L, "@%s", path);
+   int res = luaL_loadbuffer(L, buf, size, lua_tostring(L, -1));
+   lua_remove(L, -2);
+   lutro_free(buf);
+   return res;
+}
+
+// package.loaders entry that finds modules through PhysFS using the require path.
+static int fs_loader(lua_State *L)
+{
+   const char *name = luaL_gsub(L, luaL_checkstring(L, 1), ".", "/");
+   const char *p = require_path;
+
+   while (*p)
+   {
+      char pattern[PATH_MAX_LENGTH];
+      size_t len = strcspn(p, ";");
+      strlcpy(pattern, p, MIN(len + 1, sizeof(pattern)));
+
+      const char *path = luaL_gsub(L, pattern, "?", name);
+      int res = lutro_fs_loadfile(L, path);
+      if (res == 0)
+         return 1;
+      if (res != LUA_ERRFILE)
+         return lua_error(L);
+      lua_pop(L, 2);
+
+      p += len + (p[len] == ';');
+   }
+
+   lua_pushfstring(L, "\n\tno file '%s' in the game", name);
+   return 1;
 }
 
 /**
@@ -169,53 +232,37 @@ static void fs_path(char *out, size_t size, const char *path)
  */
 int fs_read(lua_State *L)
 {
-   const char *path = luaL_checkstring(L, 1);
+   size_t size;
+   char *buf = lutro_fs_read(luaL_checkstring(L, 1), &size);
+   if (!buf)
+   {
+      lua_pushnil(L);
+      lua_pushstring(L, FS_ERROR);
+      return 2;
+   }
 
-   char fullpath[PATH_MAX_LENGTH];
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   FILE *fp = fopen(fullpath, "r");
-   if (!fp)
-      return -1;
-
-   fseek(fp, 0, SEEK_END);
-   long fsize = ftell(fp);
-   fseek(fp, 0, SEEK_SET);
-
-   char *string      = lutro_malloc(fsize + 1);
-   size_t bytes_read = fread(string, 1, fsize, fp);
-   fclose(fp);
-
-   string[bytes_read] = 0;
-
-   lua_pushstring(L, string);
-   lua_pushnumber(L, bytes_read);
-
-   lutro_free(string);
-
+   lua_pushlstring(L, buf, size);
+   lua_pushnumber(L, size);
+   lutro_free(buf);
    return 2;
 }
 
 int fs_write(lua_State *L)
 {
+   size_t size;
    const char *path = luaL_checkstring(L, 1);
-   const char *data = luaL_checkstring(L, 2);
+   const char *data = luaL_checklstring(L, 2, &size);
 
-   char fullpath[PATH_MAX_LENGTH];
-   strlcpy(fullpath, settings.savedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
+   PHYSFS_File *fp = PHYSFS_openWrite(path);
+   bool ok = fp && PHYSFS_writeBytes(fp, data, size) == (PHYSFS_sint64)size;
+   if (fp)
+      PHYSFS_close(fp);
 
-   path_mkdir(settings.savedir);
-   FILE *fp = fopen(fullpath, "w");
-   if (!fp)
-      return -1;
-
-   fprintf(fp, "%s", data);
-
-   fclose(fp);
-
-   lua_pushboolean(L, 1);
-   return 1;
+   lua_pushboolean(L, ok);
+   if (ok)
+      return 1;
+   lua_pushstring(L, FS_ERROR);
+   return 2;
 }
 
 /**
@@ -225,12 +272,7 @@ int fs_write(lua_State *L)
  */
 int fs_setRequirePath(lua_State *L)
 {
-   const char *path = luaL_checkstring(L, 1);
-   lua_getglobal(L, "package");
-   lua_pushstring(L, path) ;
-   lua_setfield(L, -2, "path");
-   lua_pop(L, 1);
-
+   strlcpy(require_path, luaL_checkstring(L, 1), sizeof(require_path));
    return 0;
 }
 
@@ -241,48 +283,20 @@ int fs_setRequirePath(lua_State *L)
  */
 int fs_getRequirePath(lua_State *L)
 {
-   const char *cur_path;
-   lua_getglobal(L, "package");
-   lua_getfield(L, -1, "path");
-   cur_path = lua_tostring( L, -1);
-   lua_pop(L, 1);
-
-   lua_pushstring(L, cur_path);
-
+   lua_pushstring(L, require_path);
    return 1;
 }
 
 int fs_load(lua_State *L)
 {
-   const char *path = luaL_checkstring(L, 1);
-
-   char fullpath[PATH_MAX_LENGTH];
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   FILE *fp = fopen(fullpath, "r");
-   if (!fp)
-      return -1;
-
-   fseek(fp, 0, SEEK_END);
-   long fsize = ftell(fp);
-   fseek(fp, 0, SEEK_SET);
-
-   char *string = lutro_malloc(fsize + 1);
-   fread(string, fsize, 1, fp);
-   fclose(fp);
-
-   string[fsize] = 0;
-
-   int status = luaL_loadbuffer(L, string, fsize, path);
-
-   lutro_free(string);
-
-   switch (status)
+   switch (lutro_fs_loadfile(L, luaL_checkstring(L, 1)))
    {
    case LUA_ERRMEM:
       return luaL_error(L, "Memory allocation error: %s\n", lua_tostring(L, -1));
    case LUA_ERRSYNTAX:
       return luaL_error(L, "Syntax error: %s\n", lua_tostring(L, -1));
+   case LUA_ERRFILE:
+      return lua_error(L);
    default:
       return 1;
    }
@@ -290,14 +304,7 @@ int fs_load(lua_State *L)
 
 int fs_exists(lua_State *L)
 {
-   const char *path = luaL_checkstring(L, 1);
-
-   char fullpath[PATH_MAX_LENGTH];
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   bool exists = filestream_exists(fullpath);
-
-   lua_pushboolean(L, exists);
+   lua_pushboolean(L, PHYSFS_exists(luaL_checkstring(L, 1)));
    return 1;
 }
 
@@ -350,12 +357,8 @@ int fs_getWorkingDirectory(lua_State *L)
 
 int fs_isDirectory(lua_State *L)
 {
-   const char *path = luaL_checkstring(L, 1);
-
-   char fullpath[PATH_MAX_LENGTH];
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   bool res = path_is_directory(fullpath);
+   PHYSFS_Stat st;
+   bool res = PHYSFS_stat(luaL_checkstring(L, 1), &st) && st.filetype == PHYSFS_FILETYPE_DIRECTORY;
 
    lua_pushboolean(L, res);
    return 1;
@@ -363,13 +366,8 @@ int fs_isDirectory(lua_State *L)
 
 int fs_isFile(lua_State *L)
 {
-   char fullpath[PATH_MAX_LENGTH];
-   bool res         = false;
-   const char *path = luaL_checkstring(L, 1);
-
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   res = filestream_exists(fullpath) && !path_is_directory(fullpath);
+   PHYSFS_Stat st;
+   bool res = PHYSFS_stat(luaL_checkstring(L, 1), &st) && st.filetype == PHYSFS_FILETYPE_REGULAR;
 
    lua_pushboolean(L, res);
    return 1;
@@ -377,65 +375,23 @@ int fs_isFile(lua_State *L)
 
 int fs_createDirectory(lua_State *L)
 {
-   bool res;
-   char fullpath[PATH_MAX_LENGTH];
-   const char *path = luaL_checkstring(L, 1);
-   strlcpy(fullpath, settings.savedir, sizeof(fullpath));
-   strlcat(fullpath, path, sizeof(fullpath));
-
-   res = path_mkdir(fullpath);
-
-   lua_pushboolean(L, res);
+   lua_pushboolean(L, PHYSFS_mkdir(luaL_checkstring(L, 1)));
    return 1;
 }
 
+// Lists the directory across the game and the save directory, like in LOVE.
 int fs_getDirectoryItems(lua_State *L)
 {
-   // Validate number of arguments.
-   int n = lua_gettop(L);
-   if (n != 1) {
-      return luaL_error(L, "lutro.filesystem.getDirectoryItems requires 1 argument, %d given.", n);
-   }
+   char **list = PHYSFS_enumerateFiles(luaL_checkstring(L, 1));
+   int i;
 
-   // Get the full resolved path to the desired directory.
-   const char *path = luaL_checkstring(L, 1);
-   char fullpath[PATH_MAX_LENGTH];
-   fs_path(fullpath, sizeof(fullpath), path);
-
-   // Make sure it's a directory.
-   if (!path_is_directory(fullpath)) {
-      return luaL_error(L, "The given directory of '%s' is not a directory.", path);
-   }
-
-   // Open up the directory.
-   libretro_vfs_implementation_dir* dir = retro_vfs_opendir_impl(fullpath, true);
-   if (!dir) {
-      retro_vfs_closedir_impl(dir);
-      return luaL_error(L, "Failed to open the '%s' directory.", path);
-   }
-
-   // Prepare the output table.
    lua_newtable(L);
-   int index = 1;
-
-   // Iterate through each directory entry, ignoring the current and previous directories.
-   while (retro_vfs_readdir_impl(dir)) {
-      const char * currentDir = retro_vfs_dirent_get_name_impl(dir);
-      if (currentDir == NULL) {
-         break;
-      }
-      if (string_is_equal(currentDir, ".") || string_is_equal(currentDir, "..")) {
-         continue;
-      }
-
-      // Add the entry to the table.
-      lua_pushnumber(L, index++);
-      lua_pushstring(L, currentDir);
-      lua_settable(L, -3);
+   for (i = 0; list && list[i]; i++)
+   {
+      lua_pushstring(L, list[i]);
+      lua_rawseti(L, -2, i + 1);
    }
 
-   // Finally, close the opened directory, and return the table.
-   retro_vfs_closedir_impl(dir);
-
+   PHYSFS_freeList(list);
    return 1;
 }

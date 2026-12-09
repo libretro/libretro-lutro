@@ -1,12 +1,38 @@
 #include <libretro.h>
 #include <audio/audio_mix.h>
 #include <audio/conversion/float_to_s16.h>
-#include <errno.h>
 #include <string.h>
 
 #include "lutro_assert.h"
 #include "decoder.h"
 #include "audio.h"
+
+#include <physfs/physfs.h>
+
+static size_t ogg_read(void *ptr, size_t size, size_t nmemb, void *fp)
+{
+   PHYSFS_sint64 n = PHYSFS_readBytes(fp, ptr, size * nmemb);
+   return n < 0 ? 0 : n / size;
+}
+
+static int ogg_seek(void *fp, ogg_int64_t offset, int whence)
+{
+   if (whence == SEEK_CUR)
+      offset += PHYSFS_tell(fp);
+   else if (whence == SEEK_END)
+      offset += PHYSFS_fileLength(fp);
+   return PHYSFS_seek(fp, offset) ? 0 : -1;
+}
+
+static int ogg_close(void *fp)
+{
+   return PHYSFS_close(fp) ? 0 : EOF;
+}
+
+static long ogg_tell(void *fp)
+{
+   return PHYSFS_tell(fp);
+}
 
 #if !defined(__always_inline)
 #  ifdef _MSC_VER
@@ -35,17 +61,19 @@ bool decOgg_init(dec_OggData *data, const char *filename)
 {
    memset(data, 0, sizeof(*data));
 
-   if (ov_fopen(filename, &data->vf) < 0)
+   static const ov_callbacks callbacks = { ogg_read, ogg_seek, ogg_close, ogg_tell };
+   PHYSFS_File *fp = PHYSFS_openRead(filename);
+   if (!fp)
    {
-      // only print for file not found errors.
       // caller's intent might be to silently try opening "optional" files until one succeeeds.
-      if (errno == ENOENT)
-      {
-         fprintf(stderr, "vorbis file not found: %s\n", filename);
-         return false;
-      }
+      fprintf(stderr, "vorbis file not found: %s\n", filename);
+      return false;
+   }
 
-      lutro_errorf("vorbis: Failed to open file: %s: %s", filename, strerror(errno));
+   if (ov_open_callbacks(fp, &data->vf, NULL, 0, callbacks) < 0)
+   {
+      PHYSFS_close(fp);
+      lutro_errorf("vorbis: Failed to open file: %s", filename);
       return false;
    }
 
@@ -195,7 +223,7 @@ void decWav_destroy(dec_WavData *data)
 {
    if (data->fp)
    {
-      fclose(data->fp);
+      PHYSFS_close(data->fp);
       data->fp = NULL;
    }
 }
@@ -205,64 +233,54 @@ bool decWav_init(dec_WavData *data, const char *filename)
 {
    memset(data, 0, sizeof(*data));
 
-   FILE *fp = fopen(filename, "rb");
+   PHYSFS_File *fp = PHYSFS_openRead(filename);
    if (!fp)
    {
-      int err = errno;
-
-      // only print for file not found errors.
       // caller's intent might be to silently try opening "optional" files until one succeeeds.
-      if (errno == ENOENT)
-      {
-         fprintf(stderr, "wavfile not found: %s\n", filename);
-         return 0;
-      }
-
-      lutro_errorf("Failed to open wavfile '%s': %s", filename, strerror(err));
+      fprintf(stderr, "wavfile not found: %s\n", filename);
       return 0;
    }
 
-   fread(&data->headc1, WAV_HEADER_CHUNK1_SIZE, 1, fp);
-
-   if (feof(fp)
+   if (PHYSFS_readBytes(fp, &data->headc1, WAV_HEADER_CHUNK1_SIZE) < WAV_HEADER_CHUNK1_SIZE
       || memcmp(data->headc1.ChunkID,      "RIFF", 4)
       || memcmp(data->headc1.Format,       "WAVE", 4)
       || memcmp(data->headc1.Subchunk1ID,  "fmt ", 4)
    ) {
       lutro_errorf("%s is not a valid wav file or is truncated.", filename);
-      fclose(fp);
+      PHYSFS_close(fp);
       return 0;
    }
 
    if (data->headc1.Subchunk1Size < 16)
    {
       lutro_errorf("%s has invalid subchunk size=%u. Expected size >= 16.", filename, data->headc1.Subchunk1Size);
-      fclose(fp);
+      PHYSFS_close(fp);
       return 0;
    }
 
    if (data->headc1.Subchunk1Size != 16)
    {
       int extra = data->headc1.Subchunk1Size - 16;
-      fseek(fp, extra, SEEK_CUR);
+      PHYSFS_seek(fp, PHYSFS_tell(fp) + extra);
    }
 
    while (1)
    {
-      if (fread(&data->headc2, WAV_HEADER_CHUNK2_SIZE, 1, fp) == 0)
+      if (PHYSFS_readBytes(fp, &data->headc2, WAV_HEADER_CHUNK2_SIZE) < WAV_HEADER_CHUNK2_SIZE)
       {
+         PHYSFS_close(fp);
          lutro_errorf("%s is not a supported wav file. No data subchunk was found.", filename);
          return 0;
       }
 
       if (memcmp(data->headc2.Subchunk2ID, "data", 4) == 0)
       {
-         data->seekPosSubChunk2 = ftell(fp);
+         data->seekPosSubChunk2 = PHYSFS_tell(fp);
          data->fp = fp;
          return 1;
       }
 
-      fseek(fp, data->headc2.Subchunk2Size, SEEK_CUR);
+      PHYSFS_seek(fp, PHYSFS_tell(fp) + data->headc2.Subchunk2Size);
    }
    dbg_assumef(false, "unreachable");
    return 0;
@@ -299,11 +317,11 @@ bool decWav_seek(dec_WavData *data, intmax_t samplepos)
    // seek pos matches
    if (data->pos == bytepos)
    {
-      tool_assert(ftell(data->fp) == seekpos);
+      tool_assert(PHYSFS_tell(data->fp) == seekpos);
       return 1;
    }
 
-   if (fseek(data->fp, seekpos, SEEK_SET))
+   if (!PHYSFS_seek(data->fp, seekpos))
    {
       // logging here could be unnecessarily spammy. If we add a log it should be gated by
       // some audio diagnostic output switch/mode.
@@ -319,7 +337,7 @@ intmax_t decWav_sampleTell(dec_WavData *data)
 {
    int bps = ((data->headc1.BitsPerSample + 7) / 8) * data->headc1.NumChannels;
 
-   intmax_t ret = ftell(data->fp) - decWav_CalcOffsetDataStart(data);
+   intmax_t ret = PHYSFS_tell(data->fp) - decWav_CalcOffsetDataStart(data);
    if (ret >= 0)
    {
       if ((ret % bps) != 0)
@@ -368,12 +386,12 @@ static __always_inline bool _inl_decode_wav(dec_WavData *data, intmax_t bufsz, m
 
    reloadSample:
       if (data->pos < byteLen)
-         readResult = (int)fread(sample_raw, bytesPerMultiSample, 1, data->fp);
+         readResult = PHYSFS_readBytes(data->fp, sample_raw, bytesPerMultiSample) == bytesPerMultiSample;
 
       if (!readResult)
       {
-         dbg_assertf(data->pos == ftell(data->fp) - decWav_CalcOffsetDataStart(data), "numSamples=%jd byteLen=%jd dataPos=%jd and ftell=%jd",
-            (intmax_t)numSamples, (intmax_t)byteLen, (intmax_t)data->pos, (intmax_t)ftell(data->fp)
+         dbg_assertf(data->pos == PHYSFS_tell(data->fp) - decWav_CalcOffsetDataStart(data), "numSamples=%jd byteLen=%jd dataPos=%jd and ftell=%jd",
+            (intmax_t)numSamples, (intmax_t)byteLen, (intmax_t)data->pos, (intmax_t)PHYSFS_tell(data->fp)
          );
 
          if (!loop)
@@ -385,7 +403,7 @@ static __always_inline bool _inl_decode_wav(dec_WavData *data, intmax_t bufsz, m
          }
 
          data->pos = 0;
-         fseek(data->fp, decWav_CalcOffsetDataStart(data), SEEK_SET);
+         PHYSFS_seek(data->fp, decWav_CalcOffsetDataStart(data));
          --j; goto reloadSample;    // attempt to re-read sample.
       }
 
@@ -419,8 +437,8 @@ static __always_inline bool _inl_decode_wav(dec_WavData *data, intmax_t bufsz, m
       }
    }
 
-   dbg_assertf(data->pos == ftell(data->fp) - decWav_CalcOffsetDataStart(data), "numSamples=%jd byteLen=%jd dataPos=%jd and ftell=%jd",
-      (intmax_t)numSamples, (intmax_t)byteLen, (intmax_t)data->pos, (intmax_t)ftell(data->fp)
+   dbg_assertf(data->pos == PHYSFS_tell(data->fp) - decWav_CalcOffsetDataStart(data), "numSamples=%jd byteLen=%jd dataPos=%jd and ftell=%jd",
+      (intmax_t)numSamples, (intmax_t)byteLen, (intmax_t)data->pos, (intmax_t)PHYSFS_tell(data->fp)
    );
    return 0;
 }

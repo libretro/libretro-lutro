@@ -1,7 +1,6 @@
 LOCAL_PATH := $(call my-dir)
 
 CORE_DIR    := $(LOCAL_PATH)/..
-WANT_UNZIP  := 1
 WANT_LUALIB := 1
 
 include $(CORE_DIR)/Makefile.common

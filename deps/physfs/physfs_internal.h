@@ -216,7 +216,8 @@ extern void SZIP_global_init(void);
     defined(__m68k__) || defined(mc68000) || defined(_M_M68K) || \
     (defined(__MIPS__) && defined(__MISPEB__)) || \
     defined(__ppc__) || defined(__POWERPC__) || defined(_M_PPC) || \
-    defined(__sparc__)
+    defined(__sparc__) || \
+    (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 #define PHYSFS_BYTEORDER   PHYSFS_BIG_ENDIAN
 #else
 #define PHYSFS_BYTEORDER   PHYSFS_LIL_ENDIAN

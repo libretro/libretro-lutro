@@ -1,6 +1,5 @@
 #include "lutro.h"
 #include "runtime.h"
-#include "unzip.h"
 
 #include "image.h"
 #include "graphics.h"
@@ -21,9 +20,8 @@
 #include "joystick.h"
 
 #include <file/file_path.h>
-#include <streams/file_stream.h>
 #include <compat/strl.h>
-#include <vfs/vfs_implementation.h>
+#include <physfs/physfs.h>
 #include <ctype.h>
 
 #ifdef HAVE_JIT
@@ -54,7 +52,6 @@
 static lua_State *L;
 static int16_t input_cache[16];
 static int32_t allocation_count = 0;
-static char extract_dir[PATH_MAX_LENGTH];
 
 lutro_settings_t settings = {
    .width = 320,
@@ -179,7 +176,7 @@ static int dofile(lua_State *L, const char *path)
 {
    int res;
 
-   res = luaL_loadfile(L, path);
+   res = lutro_fs_loadfile(L, path);
    if (res)
       return res;
 
@@ -388,218 +385,32 @@ void lutro_mixer_render(int16_t* buffer)
    mixer_render(L, buffer);
 }
 
-int lutro_set_package_path(lua_State* L, const char* path)
-{
-   const char *cur_path;
-   char new_path[PATH_MAX_LENGTH];
-   luax_reqglobal(L, "package");
-   lua_getfield(L, -1, "path");
-   cur_path = lua_tostring( L, -1);
-   strlcpy(new_path, cur_path, sizeof(new_path));
-   strlcat(new_path, path, sizeof(new_path));
-   lua_pop(L, 1);
-   lua_pushstring(L, new_path) ;
-   lua_setfield(L, -2, "path");
-   lua_pop(L, 1);
-   return 1;
-}
-
-int lutro_unzip(const char *path, const char *extraction_directory)
-{
-   path_mkdir(extraction_directory);
-
-   unzFile *zipfile = unzOpen(path);
-   if ( zipfile == NULL )
-   {
-      printf("%s: not found\n", path);
-      return -1;
-   }
-
-   unz_global_info global_info;
-   if (unzGetGlobalInfo(zipfile, &global_info) != UNZ_OK)
-   {
-      printf("could not read file global info\n");
-      unzClose(zipfile);
-      return -1;
-   }
-
-   char read_buffer[8192];
-
-   uLong i;
-   for (i = 0; i < global_info.number_entry; ++i)
-   {
-      unz_file_info file_info;
-      char filename[PATH_MAX_LENGTH];
-      if (unzGetCurrentFileInfo(zipfile, &file_info, filename, PATH_MAX_LENGTH,
-         NULL, 0, NULL, 0 ) != UNZ_OK)
-      {
-         printf( "could not read file info\n" );
-         unzClose( zipfile );
-         return -1;
-      }
-
-      const size_t filename_length = strlen(filename);
-      if (filename[filename_length-1] == '/')
-      {
-         //printf("dir:%s\n", filename);
-         char abs_path[PATH_MAX_LENGTH];
-         fill_pathname_join(abs_path,
-               extraction_directory, filename, sizeof(abs_path));
-         path_mkdir(abs_path);
-      }
-      else
-      {
-         //printf("file:%s\n", filename);
-         if (unzOpenCurrentFile(zipfile) != UNZ_OK)
-         {
-            printf("could not open file\n");
-            unzClose(zipfile);
-            return -1;
-         }
-
-         char abs_path[PATH_MAX_LENGTH];
-         fill_pathname_join(abs_path,
-               extraction_directory, filename, sizeof(abs_path));
-         FILE *out = fopen(abs_path, "wb");
-         if (out == NULL)
-         {
-            printf("could not open destination file\n");
-            unzCloseCurrentFile(zipfile);
-            unzClose(zipfile);
-            return -1;
-         }
-
-         int error = UNZ_OK;
-         do
-         {
-            error = unzReadCurrentFile(zipfile, read_buffer, 8192);
-            if (error < 0)
-            {
-               printf("error %d\n", error);
-               unzCloseCurrentFile(zipfile);
-               unzClose(zipfile);
-               return -1;
-            }
-
-            if (error > 0)
-               fwrite(read_buffer, error, 1, out);
-
-         } while (error > 0);
-
-         fclose(out);
-      }
-
-      unzCloseCurrentFile(zipfile);
-
-      if (i + 1  < global_info.number_entry)
-      {
-         if (unzGoToNextFile(zipfile) != UNZ_OK)
-         {
-            printf("cound not read next file\n");
-            unzClose(zipfile);
-            return -1;
-         }
-      }
-   }
-
-   unzClose(zipfile);
-   return 0;
-}
-
-static int remove_dir_recursive(const char *dir)
-{
-   libretro_vfs_implementation_dir *rdir = retro_vfs_opendir_impl(dir, true);
-   if (!rdir)
-      return -1;
-
-   while (retro_vfs_readdir_impl(rdir))
-   {
-      const char *name = retro_vfs_dirent_get_name_impl(rdir);
-      char entry[PATH_MAX_LENGTH];
-
-      if (!name || !strcmp(name, ".") || !strcmp(name, ".."))
-         continue;
-
-      fill_pathname_join(entry, dir, name, sizeof(entry));
-
-      if (retro_vfs_dirent_is_dir_impl(rdir))
-         remove_dir_recursive(entry);
-      else
-         retro_vfs_file_remove_impl(entry);
-   }
-
-   retro_vfs_closedir_impl(rdir);
-
-   return retro_vfs_file_remove_impl(dir);
-}
-
-// Removes the files extracted from a .lutro archive.
-void lutro_unload_game(void)
-{
-   if (*extract_dir)
-   {
-      remove_dir_recursive(extract_dir);
-      *extract_dir = '\0';
-   }
-}
-
 int lutro_load(const char *path)
 {
-   char mainfile[PATH_MAX_LENGTH];
-   // conf.lua https://love2d.org/wiki/Config_Files
-   char conffile[PATH_MAX_LENGTH];
    char gamedir[PATH_MAX_LENGTH];
-
-   strlcpy(mainfile, path, PATH_MAX_LENGTH);
-   strlcpy(conffile, path, PATH_MAX_LENGTH);
-   strlcpy(gamedir, path, PATH_MAX_LENGTH);
-
-   if (!path_is_directory(mainfile)) {
-      path_basedir(gamedir);
-   }
-
-   // Loading a .lutro file.
-   if (!strcmp(path_get_extension(mainfile), "lutro"))
-   {
-      const char *savedir = NULL;
-
-      // Extract to the save directory, as the content directory may not be writable (e.g. Android scoped storage).
-      if ((*settings.environ_cb)(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &savedir) && savedir && *savedir)
-      {
-         char gamename[PATH_MAX_LENGTH];
-         char subdir[PATH_MAX_LENGTH];
-         fill_pathname_base(gamename, mainfile, sizeof(gamename));
-         path_remove_extension(gamename);
-         fill_pathname_join(subdir, savedir, "lutro/tmp", sizeof(subdir));
-         fill_pathname_join(gamedir, subdir, gamename, sizeof(gamedir));
-         fill_pathname_slash(gamedir, sizeof(gamedir));
-      }
-      else
-         fill_pathname(gamedir, mainfile, "/", sizeof(gamedir));
-
-      strlcpy(extract_dir, gamedir, sizeof(extract_dir));
-      lutro_unzip(mainfile, gamedir);
-   }
-
-   fill_pathname_join(mainfile, gamedir, "main.lua", sizeof(mainfile));
-   if (!filestream_exists(mainfile))
-      fill_pathname_join(mainfile, gamedir, "main.luac", sizeof(mainfile));
-
-   fill_pathname_join(conffile, gamedir, "conf.lua", sizeof(conffile));
-   if (!filestream_exists(conffile))
-      fill_pathname_join(conffile, gamedir, "conf.luac", sizeof(conffile));
-
-   fill_pathname_slash(gamedir, sizeof(gamedir));
-   strlcpy(settings.gamedir, gamedir, PATH_MAX_LENGTH);
-
    char identity[PATH_MAX_LENGTH];
+
+   // The content is a game directory, a .lutro/.love/.zip archive, or a main.lua file.
+   strlcpy(gamedir, path, sizeof(gamedir));
+   if (!strcmp(path_get_extension(path), "lua"))
+      path_basedir(gamedir);
+
+   if (!PHYSFS_mount(gamedir, "/", 1))
+   {
+      fprintf(stderr, "Failed to mount %s: %s\n", gamedir, PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+      return 0;
+   }
+   strlcpy(settings.gamedir, gamedir, sizeof(settings.gamedir));
+
    strlcpy(identity, gamedir, sizeof(identity));
-   identity[strlen(identity) - 1] = '\0';
+   if (identity[strlen(identity) - 1] == '/')
+      identity[strlen(identity) - 1] = '\0';
+   if (!path_is_directory(identity))
+      path_remove_extension(identity);
    lutro_filesystem_set_identity(path_basename(identity));
 
-   char package_path[PATH_MAX_LENGTH];
-   snprintf(package_path, PATH_MAX_LENGTH, ";%s?.lua;%s?.luac;%s?/init.lua", gamedir, gamedir, gamedir);
-   lutro_set_package_path(L, package_path);
+   const char *conffile = PHYSFS_exists("conf.lua") ? "conf.lua" : "conf.luac";
+   const char *mainfile = PHYSFS_exists("main.lua") ? "main.lua" : "main.luac";
 
    // Load the configuration file, ignoring any errors.
    dofile(L, conffile);
@@ -908,8 +719,7 @@ void lutro_assetPath_init(AssetPathInfo* dest, const char* path)
 {
    assert (dest);
 
-   strlcpy(dest->fullpath, settings.gamedir, sizeof(dest->fullpath));
-   strlcat(dest->fullpath, path, sizeof(dest->fullpath));
+   strlcpy(dest->fullpath, path, sizeof(dest->fullpath));
 
    //get file extension
    strcpy(dest->ext, path_get_extension(path));

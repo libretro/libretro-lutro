@@ -1,6 +1,6 @@
 #include <stdint.h>
 #include "lutro_stb_image.h"
-#include "streams/file_stream.h"
+#include "filesystem.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
@@ -19,12 +19,12 @@
  */
 int lutro_stb_image_load(const char* filename, uint32_t** data, unsigned int* width, unsigned int* height) {
    void* buf;
-   int64_t len;
+   size_t len;
    int x, y, channels_in_file;
    int channels = 4;
 
    // Load the file data.
-   if (filestream_read_file(filename, &buf, &len) <= 0) {
+   if (!(buf = lutro_fs_read(filename, &len))) {
       fprintf(stderr, "failed to read file %s\n", filename);
       *data = NULL; // Put a null pointer, in case caller doesn't check the return value
       return 0;
@@ -34,7 +34,7 @@ int lutro_stb_image_load(const char* filename, uint32_t** data, unsigned int* wi
    stbi_uc* output = stbi_load_from_memory((stbi_uc const*)buf, (int)len, &x, &y, &channels_in_file, channels);
    *width = x;
    *height = y;
-   free(buf); // Allocated in libretro:filestream_read_file, don't trace it on ludo
+   lutro_free(buf);
 
    // Ensure the image loaded successfully.
    if (output == NULL) {

@@ -45,8 +45,12 @@
     <ClCompile Include=".././libretro-common/vfs/vfs_implementation.c" />
     <ClCompile Include=".././libretro-common/compat/fopen_utf8.c" />
     <ClCompile Include=".././deps/luautf8/lutf8lib.c" />
-    <ClCompile Include=".././deps/zlib/ioapi.c" />
-    <ClCompile Include=".././deps/zlib/unzip.c" />
+    <ClCompile Include=".././physfs_libretro.c" />
+    <ClCompile Include=".././deps/physfs/physfs.c" />
+    <ClCompile Include=".././deps/physfs/physfs_byteorder.c" />
+    <ClCompile Include=".././deps/physfs/physfs_unicode.c" />
+    <ClCompile Include=".././deps/physfs/physfs_archiver_dir.c" />
+    <ClCompile Include=".././deps/physfs/physfs_archiver_zip.c" />
     <ClCompile Include=".././deps/zlib/adler32.c" />
     <ClCompile Include=".././deps/zlib/compress.c" />
     <ClCompile Include=".././deps/zlib/crc32.c" />

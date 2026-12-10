@@ -125,7 +125,7 @@ int joystick_getJoystickCount(lua_State *L)
    }
 
    // TODO: Query libretro to see device capacities of all joysticks.
-   lua_pushnumber(L, 6);
+   lua_pushnumber(L, NB_JOYSTICKS);
 
    return 1;
 }

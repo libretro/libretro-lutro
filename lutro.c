@@ -18,6 +18,7 @@
 #endif
 #include "mouse.h"
 #include "joystick.h"
+#include "dap.h"
 
 #include <file/file_path.h>
 #include <compat/strl.h>
@@ -151,6 +152,9 @@ int traceback(lua_State *L) {
 
    fflush(NULL);
    fprintf(stderr, "%s\n", lua_tostring(L, -1));
+
+   // let an attached debugger report the error and stop here, with the stack intact.
+   lutro_dap_on_error(L);
 
    return 1;
 }
@@ -362,6 +366,8 @@ void lutro_init(void)
 
 void lutro_deinit(void)
 {
+   lutro_dap_stop();
+
 #ifdef HAVE_INOTIFY
    if (settings.live_enable)
       lutro_live_deinit();
@@ -409,6 +415,10 @@ int lutro_load(const char *path)
       path_remove_extension(identity);
    lutro_filesystem_set_identity(path_basename(identity));
 
+   // Start the debugger before any game code runs, so breakpoints in conf.lua,
+   // main.lua and lutro.load() can be hit (in wait mode).
+   lutro_dap_start(L);
+
    const char *conffile = PHYSFS_exists("conf.lua") ? "conf.lua" : "conf.luac";
    const char *mainfile = PHYSFS_exists("main.lua") ? "main.lua" : "main.luac";
 
@@ -419,6 +429,7 @@ int lutro_load(const char *path)
    if (dofile(L, mainfile))
    {
        fprintf(stderr, "%s\n", lua_tostring(L, -1));
+       lutro_dap_output("stderr", lua_tostring(L, -1));
        lua_pop(L, 1);
 
        return 0;
@@ -531,6 +542,8 @@ void lutro_run(double delta)
    if (settings.live_enable)
       lutro_live_update(L);
 #endif
+
+   lutro_dap_poll(L);
 
    player_checked_stack_begin(L);
    lua_pushcfunction(L, traceback);

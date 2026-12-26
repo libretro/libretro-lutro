@@ -43,6 +43,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: make -j4 config=player WANT_LUASOCKET=1
 
+  build_linux_dap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 config=tool WANT_DAP=1
+      - run: make -C tests/dap test
+
   build_linux_armv7_neon:
     runs-on: ubuntu-latest
     container: dockcross/linux-armv7
@@ -83,6 +90,13 @@ jobs:
       - uses: actions/checkout@v4
       - run:                 make -j4 platform=osx config=player WANT_LUASOCKET=1 
 
+  build_osx_dap:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 platform=osx config=tool WANT_DAP=1
+      - run: make -C tests/dap test
+
   build_windows:
     runs-on: windows-latest
     steps:
@@ -101,6 +115,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run:                 CC=gcc make -j4 platform=win config=player WANT_LUASOCKET=1 
+
+  build_windows_dap:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run:                 CC=gcc make -j4 platform=win config=player WANT_DAP=1
 
   build_ps4_orbis:
     runs-on: ubuntu-latest

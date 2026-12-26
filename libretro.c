@@ -14,6 +14,7 @@
 #include "libretro_core_options.h"
 #include "joystick.h"
 #include "mouse.h"
+#include "dap.h"
 
 int16_t audio_buffer[2 * AUDIO_FRAMES];
 
@@ -41,6 +42,31 @@ static void check_variables(void)
       else
          lutro_mouse_setdevice(RETRO_DEVICE_MOUSE);
    }
+
+#ifdef HAVE_DAP
+   {
+      int mode = LUTRO_DAP_OFF;
+      int port = 0;
+
+      var.key = "lutro_debugger";
+      var.value = NULL;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      {
+         if (!strcmp(var.value, "enabled"))
+            mode = LUTRO_DAP_ON;
+         else if (!strcmp(var.value, "wait"))
+            mode = LUTRO_DAP_WAIT;
+      }
+
+      var.key = "lutro_debugger_port";
+      var.value = NULL;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         port = atoi(var.value);
+
+      // only applies before the game starts
+      lutro_dap_configure(mode, port);
+   }
+#endif
 }
 
 static void emit_audio(void)

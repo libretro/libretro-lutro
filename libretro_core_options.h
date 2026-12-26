@@ -42,6 +42,34 @@ struct retro_core_option_definition option_defs_us[] = {
       },
       "mouse"                                     /* default_value */
    },
+#ifdef HAVE_DAP
+   {
+      "lutro_debugger",
+      "Lua Debugger (DAP)",
+      "Listen for Debug Adapter Protocol clients (VS Code, nvim-dap) on 127.0.0.1. 'Wait' pauses loading until a debugger attaches. Applies when content is loaded. Slows down Lua code while enabled.",
+      {
+         { "disabled", "Disabled" },
+         { "enabled",  "Enabled" },
+         { "wait",     "Wait for debugger" },
+         { NULL, NULL },
+      },
+      "disabled"
+   },
+   {
+      "lutro_debugger_port",
+      "Lua Debugger Port",
+      "TCP port of the Lua debugger. Applies when content is loaded.",
+      {
+         { "4711", NULL },
+         { "4712", NULL },
+         { "4713", NULL },
+         { "4714", NULL },
+         { "4715", NULL },
+         { NULL, NULL },
+      },
+      "4711"
+   },
+#endif
    { NULL, NULL, NULL, {{0}}, NULL },
 };
 

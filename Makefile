@@ -24,6 +24,7 @@ LUTRO_CONFIG ?= $(config)
 WANT_JIT         ?= 0
 WANT_ZLIB        ?= 1
 WANT_LUASOCKET   ?= 0
+WANT_DAP         ?= 0
 WANT_COMPOSITION ?= 1
 WANT_TRANSFORM   ?= 1
 TRACE_ALLOCATION ?= 0
@@ -401,6 +402,9 @@ else
     ifeq ($(WANT_LUASOCKET),1)
         LIBS += -lwsock32 -lws2_32
     endif
+    ifeq ($(WANT_DAP),1)
+        LIBS += -lws2_32
+    endif
 endif
 
 compiler_brand := $(shell $(CC) --version | grep -o -m1 clang || echo gcc)
@@ -495,6 +499,10 @@ endif
 
 ifeq ($(WANT_LUASOCKET),1)
     CFLAGS += -DHAVE_LUASOCKET
+endif
+
+ifeq ($(WANT_DAP),1)
+    CFLAGS += -DHAVE_DAP
 endif
 
 CFLAGS += -I$(LUADIR) $(DEFINES) -DOUTSIDE_SPEEX -DRANDOM_PREFIX=speex -DEXPORT= -DFIXED_POINT

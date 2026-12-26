@@ -92,6 +92,13 @@ SOURCES_ASM += \
 endif
 endif
 
+# Lua debugger (Debug Adapter Protocol server)
+ifeq ($(WANT_DAP),1)
+SOURCES_C += $(CORE_DIR)/dap.c \
+    $(CORE_DIR)/dap_json.c \
+    $(CORE_DIR)/dap_socket.c
+endif
+
 # Lua UTF-8
 SOURCES_C += $(CORE_DIR)/deps/luautf8/lutf8lib.c
 

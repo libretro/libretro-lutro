@@ -1,0 +1,80 @@
+{
+  "name": "lutro-debug",
+  "displayName": "Lutro Debugger",
+  "description": "Debug Lutro (libretro) Lua games through the DAP server built into the core.",
+  "publisher": "lutro",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Debuggers"],
+  "main": "./extension.js",
+  "activationEvents": ["onDebugResolve:lutro", "onDebugInitialConfigurations", "onDebugDynamicConfigurations:lutro"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "contributes": {
+    "breakpoints": [{ "language": "lua" }],
+    "configuration": {
+      "title": "Lutro Debugger",
+      "properties": {
+        "lutro.retroarchPath": {
+          "type": "string", "default": "", "scope": "machine",
+          "description": "RetroArch executable used by launch configurations. Leave empty to use 'retroarch' from PATH. On macOS: /Applications/RetroArch.app/Contents/MacOS/RetroArch."
+        },
+        "lutro.corePath": {
+          "type": "string", "default": "", "scope": "machine",
+          "description": "Lutro core built with WANT_DAP=1 (lutro_libretro.so, .dylib or .dll), used by launch configurations."
+        }
+      }
+    },
+    "debuggers": [{
+      "type": "lutro",
+      "label": "Lutro",
+      "languages": ["lua"],
+      "configurationAttributes": {
+        "attach": {
+          "properties": {
+            "host": { "type": "string", "default": "127.0.0.1", "description": "Host where the core listens." },
+            "port": { "type": "number", "default": 4711, "description": "Port of the core's debugger (core option 'Lua Debugger Port')." },
+            "sourceRoot": { "type": "string", "default": "${workspaceFolder}", "description": "Local folder that matches the game root (the folder with main.lua)." },
+            "stopOnEntry": { "type": "boolean", "default": false, "description": "Stop on the first line of game code. Only works while the core waits for a debugger." }
+          }
+        },
+        "launch": {
+          "properties": {
+            "retroarch": { "type": "string", "description": "RetroArch executable. Defaults to the lutro.retroarchPath setting, then 'retroarch'." },
+            "core": { "type": "string", "description": "Lutro core built with WANT_DAP=1. Defaults to the lutro.corePath setting." },
+            "game": { "type": "string", "default": "${workspaceFolder}", "description": "Game folder, main.lua or .lutro file." },
+            "args": { "type": "array", "items": { "type": "string" }, "description": "Extra RetroArch arguments, such as [\"--verbose\"]." },
+            "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables for RetroArch." },
+            "host": { "type": "string", "default": "127.0.0.1" },
+            "port": { "type": "number", "default": 4711 },
+            "sourceRoot": { "type": "string", "default": "${workspaceFolder}", "description": "Local folder that matches the game root." },
+            "stopOnEntry": { "type": "boolean", "default": false },
+            "timeout": { "type": "number", "default": 20000, "description": "Milliseconds to wait for the core to listen." }
+          }
+        }
+      },
+      "initialConfigurations": [
+        {
+          "type": "lutro", "request": "launch", "name": "Lutro: Launch game",
+          "game": "${workspaceFolder}", "sourceRoot": "${workspaceFolder}"
+        },
+        {
+          "type": "lutro", "request": "attach", "name": "Lutro: Attach to RetroArch",
+          "port": 4711, "sourceRoot": "${workspaceFolder}"
+        }
+      ],
+      "configurationSnippets": [
+        {
+          "label": "Lutro: Launch game",
+          "description": "Start RetroArch with the Lutro core and attach.",
+          "body": { "type": "lutro", "request": "launch", "name": "Lutro: Launch game", "game": "^\"\\${workspaceFolder}\"", "sourceRoot": "^\"\\${workspaceFolder}\"" }
+        },
+        {
+          "label": "Lutro: Attach to RetroArch",
+          "description": "Attach to a running game with the core option 'Lua Debugger' enabled.",
+          "body": { "type": "lutro", "request": "attach", "name": "Lutro: Attach to RetroArch", "port": 4711, "sourceRoot": "^\"\\${workspaceFolder}\"" }
+        }
+      ]
+    }]
+  }
+}

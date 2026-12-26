@@ -40,6 +40,7 @@ There are a few optional defines you can use to change how Lutro behaves.
 - `make WANT_COMPOSITION=1` Enables alpha-blending.
 - `make WANT_TRANSFORM=1` Enables scaling
 - `make TRACE_ALLOCATION=1` Enables memory allocation tracing
+- `make WANT_DAP=1` Embeds a Lua debugger (Debug Adapter Protocol server) for VS Code, nvim-dap and other DAP clients. See [doc/dap.md](doc/dap.md).
 
 ## Test
 

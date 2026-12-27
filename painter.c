@@ -584,15 +584,18 @@ void pntr_print(painter_t *p, int x, int y, const char *text, int limit)
          srect.x = font->separators[pos] + 1;
          drect.width = srect.width = font->separators[pos+1] - srect.x;
 
-         pntr_draw(p, atlas, &srect, &drect);
+         int advance = srect.width + font->extraspacing;
 
-         drect.x += srect.width + font->extraspacing;
-
-         if (limit > 0 && drect.x - x > limit)
+         // wrap before a character that does not fit, but always print at least one per line
+         if (limit > 0 && drect.x > x && drect.x - x + advance > limit)
          {
             drect.x = x;
-	         drect.y += atlas->height;
-		   }
+            drect.y += atlas->height;
+         }
+
+         pntr_draw(p, atlas, &srect, &drect);
+
+         drect.x += advance;
 
 		   if (c == '\n')
 		   {
